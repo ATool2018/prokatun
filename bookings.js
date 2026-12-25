@@ -89,7 +89,10 @@
 
   var currentSettings = cloneJson(DEFAULT_SETTINGS);
 
-  var remoteBusy = [];
+  // При старте показываем последние известные занятые слоты из кэша,
+  // пока с сервера не придёт свежий список.
+  var remoteBusy = readBusyCache();
+  var busyState = { status: "idle" };
   var counter = 0;
 
   function cleanupLegacy() {
@@ -259,9 +262,22 @@
           };
         }).filter(function (item) { return item.date && item.time; });
         writeBusyCache(remoteBusy);
+        busyState.status = "ok";
+      } else {
+        busyState.status = "error";
       }
       callback(getBusy());
     });
+  }
+
+  // Состояние занятости: status = "idle" | "ok" | "error".
+  // hasData — есть ли откуда брать занятые слоты (свежий ответ или кэш).
+  function getBusyState() {
+    return {
+      status: busyState.status,
+      error: busyState.status === "error",
+      hasData: remoteBusy.length > 0
+    };
   }
 
   function sendBooking(booking) {
@@ -554,6 +570,7 @@
     defaultSettings: DEFAULT_SETTINGS,
     loadBusy: loadBusy,
     getBusy: getBusy,
+    getBusyState: getBusyState,
     isSlotBusy: isSlotBusy,
     sendBooking: sendBooking,
     loadAdminBookings: loadAdminBookings,

@@ -176,6 +176,13 @@
     statusBox.className = "form-status";
     statusBox.innerHTML = "";
 
+    var busyState = prokatun.getBusyState();
+    if (busyState.error && !busyState.hasData) {
+      statusBox.className = "form-status error";
+      statusBox.innerHTML = "Онлайн-занятость сейчас недоступна. Позвоните или напишите нам — подберём время вручную.";
+      return;
+    }
+
     if (!validate(form)) {
       var firstInvalid = form.querySelector(".field.invalid input, .field.invalid select");
       if (firstInvalid) {
@@ -337,7 +344,36 @@
     var timeSelect = document.getElementById("f-time");
     if (!dateInput || !timeSelect) return;
 
+    var slotsNotice = document.getElementById("slotsNotice");
+
+    function setSlotsNotice(text) {
+      if (!slotsNotice) return;
+      if (text) {
+        slotsNotice.textContent = text;
+        slotsNotice.hidden = false;
+      } else {
+        slotsNotice.hidden = true;
+        slotsNotice.textContent = "";
+      }
+    }
+
     function refreshSlots() {
+      var state = prokatun.getBusyState();
+
+      // Таблица недоступна и кэша занятости нет — выбрать слот нельзя.
+      if (state.error && !state.hasData) {
+        timeSelect.innerHTML = "";
+        timeSelect.appendChild(new Option("Занятость недоступна — позвоните нам", ""));
+        timeSelect.disabled = true;
+        setSlotsNotice("Онлайн-занятость сейчас недоступна. Позвоните или напишите нам — подтвердим время вручную.");
+        return;
+      }
+
+      timeSelect.disabled = false;
+      setSlotsNotice(state.error && state.hasData
+        ? "Занятость не обновлена — показаны последние известные данные. Мы подтвердим слот вручную."
+        : "");
+
       var dateISO = dateInput.value;
       var busy = [];
       if (dateISO) {
@@ -412,10 +448,16 @@
       }
 
       var nodes = document.querySelectorAll(".tour-avail");
+      var state = prokatun.getBusyState();
       Array.prototype.forEach.call(nodes, function (node) {
+        if (state.error && !state.hasData) {
+          node.className = "tour-avail soldout";
+          node.innerHTML = "Занятость временно не проверяется — <b>позвоните нам</b>, подберём время.";
+          return;
+        }
         if (freeTotal > 0) {
           node.className = "tour-avail";
-          node.innerHTML = "Свободных слотов на 2 недели: <b>" + freeTotal + "</b>";
+          node.innerHTML = (state.error && state.hasData ? "Предварительно свободных слотов на 2 недели: <b>" : "Свободных слотов на 2 недели: <b>") + freeTotal + "</b>";
         } else {
           node.className = "tour-avail soldout";
           node.innerHTML = "На ближайшие 2 недели всё занято — <b>напишите нам</b>, подберём дату.";
