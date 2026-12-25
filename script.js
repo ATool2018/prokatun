@@ -240,10 +240,10 @@
       submitBtn.textContent = originalText;
     }
 
-    function done(ok) {
+    function done(ok, emailFailed) {
       if (finished) return;
       finished = true;
-      statusBox.className = "form-status " + (ok ? "ok" : "error");
+      statusBox.className = "form-status " + (ok && !emailFailed ? "ok" : "error");
       if (ok) {
         var guestsVal = form.elements.guests.value;
         var summaryParts = [];
@@ -265,9 +265,15 @@
           message: messageText,
           createdAt: new Date().toISOString()
         });
-        statusBox.innerHTML = "Спасибо, " + escapeHtml(form.elements.name.value.trim()) + "! Заявка отправлена." +
-          (summary ? "<br><b>Ваша бронь:</b> " + escapeHtml(summary) : "") +
-          " Мы свяжемся с вами для подтверждения. Если письмо не придёт в течение часа, позвоните нам или напишите на почту.";
+        if (emailFailed) {
+          statusBox.innerHTML = "Заявка сохранена, но письмо-подтверждение не ушло." +
+            (summary ? "<br><b>Ваша бронь:</b> " + escapeHtml(summary) : "") +
+            " Мы свяжемся с вами для подтверждения; если не получится — позвоните нам или напишите на почту.";
+        } else {
+          statusBox.innerHTML = "Спасибо, " + escapeHtml(form.elements.name.value.trim()) + "! Заявка отправлена." +
+            (summary ? "<br><b>Ваша бронь:</b> " + escapeHtml(summary) : "") +
+            " Мы свяжемся с вами для подтверждения. Если письмо не придёт в течение часа, позвоните нам или напишите на почту.";
+        }
       } else {
         statusBox.innerHTML = "Не удалось отправить заявку. Попробуйте ещё раз; если ошибка повторится, позвоните нам";
       }
@@ -313,8 +319,8 @@
     }).then(function (result) {
       if (result && result.ok === true) {
         // Бронь записана в таблицу — письмо через Web3Forms идёт как дубль.
-        // Если письмо не ушло, бронь всё равно сохранена, поэтому успех.
-        sendEmail().then(function () { done(true); }, function () { done(true); });
+        // Если письмо не ушло, бронь всё равно сохранена — сообщаем об этом.
+        sendEmail().then(function () { done(true); }, function () { done(true, true); });
         return;
       }
       if (result && result.error === "slot_busy") {
