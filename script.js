@@ -2,6 +2,61 @@
 (function () {
   "use strict";
 
+  // ── hCaptcha (Web3Forms) ────────────────────────────────────
+  // Виджеты рендерим вручную (data-render="explicit"): так можно
+  // сбросить нужный виджет после отправки и показать ошибку, если
+  // проверка не пройдена. Sitekey — общий бесплатный ключ Web3Forms.
+  var CAPTCHA_SITEKEY = "50b2fe65-b00b-4b9e-ad62-3ba471098be2";
+
+  function captchaBox(formEl) {
+    return formEl ? formEl.querySelector(".captcha-field .h-captcha") : null;
+  }
+
+  function captchaToken(formEl) {
+    var box = captchaBox(formEl);
+    if (!box) return "";
+    var token = box.getAttribute("data-token") || "";
+    if (token) return token;
+    var field = box.querySelector('textarea[name="h-captcha-response"], input[name="h-captcha-response"]');
+    return field ? String(field.value || "").trim() : "";
+  }
+
+  function resetCaptcha(formEl) {
+    var box = captchaBox(formEl);
+    if (!box) return;
+    box.removeAttribute("data-token");
+    var id = box.getAttribute("data-widget-id");
+    if (id !== null && window.hcaptcha && typeof window.hcaptcha.reset === "function") {
+      try { window.hcaptcha.reset(Number(id)); } catch (e) {}
+    }
+  }
+
+  function renderCaptchas() {
+    if (!window.hcaptcha || typeof window.hcaptcha.render !== "function") return;
+    var boxes = document.querySelectorAll(".h-captcha");
+    Array.prototype.forEach.call(boxes, function (box) {
+      if (box.getAttribute("data-widget-id") !== null) return;
+      try {
+        var id = window.hcaptcha.render(box, {
+          sitekey: box.getAttribute("data-sitekey") || CAPTCHA_SITEKEY,
+          theme: "dark",
+          callback: function (token) {
+            box.setAttribute("data-token", token || "");
+            var field = box.closest(".field");
+            if (field) field.classList.remove("invalid");
+          },
+          "expired-callback": function () { box.removeAttribute("data-token"); },
+          "error-callback": function () { box.removeAttribute("data-token"); }
+        });
+        box.setAttribute("data-widget-id", String(id));
+      } catch (e) {}
+    });
+  }
+
+  window.prokatunOnCaptchaLoad = function () {
+    renderCaptchas();
+  };
+
   // Общие брони и занятые слоты обслуживает bookings.js: публично
   // доступны только дата и время, персональные данные не выдаются.
 
@@ -96,6 +151,16 @@
       if (consentError) consentError.style.display = "none";
     }
 
+    var captchaWrap = form.querySelector(".captcha-field");
+    if (captchaWrap) {
+      if (!captchaToken(form)) {
+        captchaWrap.classList.add("invalid");
+        valid = false;
+      } else {
+        captchaWrap.classList.remove("invalid");
+      }
+    }
+
     return valid;
   }
 
@@ -113,7 +178,12 @@
 
     if (!validate(form)) {
       var firstInvalid = form.querySelector(".field.invalid input, .field.invalid select");
-      if (firstInvalid) firstInvalid.focus();
+      if (firstInvalid) {
+        firstInvalid.focus();
+      } else {
+        var invalidField = form.querySelector(".field.invalid");
+        if (invalidField) invalidField.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
       return;
     }
 
@@ -144,6 +214,7 @@
       guests: form.elements.guests.value
     };
     if (messageText) payload.message = messageText;
+    payload["h-captcha-response"] = captchaToken(form);
 
     // Honeypot: если скрытое поле botcheck заполнено — это бот.
     var botcheck = form.elements.botcheck;
@@ -202,6 +273,7 @@
         statusBox.innerHTML = "Не удалось отправить заявку. Попробуйте ещё раз; если ошибка повторится, позвоните нам";
       }
       form.reset();
+      resetCaptcha(form);
       submitBtn.disabled = false;
       submitBtn.textContent = originalText;
     }
@@ -570,6 +642,14 @@
       }
       if (!valid) return;
 
+      var captchaWrap = reviewForm.querySelector(".captcha-field");
+      if (captchaWrap && !captchaToken(reviewForm)) {
+        captchaWrap.classList.add("invalid");
+        captchaWrap.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (captchaWrap) captchaWrap.classList.remove("invalid");
+
       var botcheck = reviewForm.elements.botcheck;
       var payload = {
         access_key: "0e521ec0-e231-477b-b11c-6382da8088a9",
@@ -581,6 +661,7 @@
           : "-",
         "Сообщение": msgEl.value.trim()
       };
+      payload["h-captcha-response"] = captchaToken(reviewForm);
       if (botcheck && botcheck.checked) payload.botcheck = botcheck.checked;
 
       var submitBtn = reviewForm.querySelector("button[type=submit]");
@@ -605,6 +686,7 @@
           reviewStatus.className = "form-status ok";
           reviewStatus.innerHTML = "Спасибо за отзыв! Он отправлен и появится на сайте после модерации.";
           reviewForm.reset();
+          resetCaptcha(reviewForm);
         })
         .catch(function () {
           reviewStatus.className = "form-status ok";

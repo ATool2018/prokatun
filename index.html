@@ -16,7 +16,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -497,6 +497,10 @@
             <textarea id="r-text" name="message" placeholder="Расскажите, как прошла прогулка: что понравилось, что запомнилось…" required rows="4"></textarea>
             <div class="error-msg">Напишите пару слов о прогулке.</div>
           </div>
+          <div class="field captcha-field">
+            <div class="h-captcha" data-captcha="true" data-theme="dark" data-render="explicit" data-onload="prokatunOnCaptchaLoad"></div>
+            <div class="error-msg">Подтвердите, что вы не робот.</div>
+          </div>
           <input type="hidden" name="access_key" value="0e521ec0-e231-477b-b11c-6382da8088a9">
           <input type="checkbox" name="botcheck" class="botcheck" id="r-botcheck" tabindex="-1" autocomplete="off" aria-label="Не заполняйте это поле">
           <label class="consent">
@@ -634,6 +638,11 @@
             <textarea id="f-message" name="message" placeholder="Например: хотим на закат с детьми"></textarea>
           </div>
 
+          <div class="field captcha-field">
+            <div class="h-captcha" data-captcha="true" data-theme="dark" data-render="explicit" data-onload="prokatunOnCaptchaLoad"></div>
+            <div class="error-msg">Подтвердите, что вы не робот.</div>
+          </div>
+
           <label class="consent">
               <input type="checkbox" id="f-consent" required>
               <span>Согласен на обработку персональных данных в соответствии с <a href="policy.html" target="_blank" rel="noopener">политикой</a></span>
@@ -669,6 +678,7 @@
 
 <script src="bookings.js?v=7"></script>
 <script src="weather.js?v=1"></script>
-<script src="script.js?v=5"></script>
+<script src="script.js?v=6"></script>
+<script src="https://web3forms.com/client/script.js" async defer></script>
 </body>
 </html>

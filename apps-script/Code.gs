@@ -38,6 +38,16 @@ var LIMITS = {
   reviewText: 500
 };
 
+// Ограничения частоты заявок. Токен бронирования лежит в открытом
+// bookings.js, поэтому любой может отправить POST в обход сайта.
+// Apps Script не отдаёт IP клиента, поэтому считаем в CacheService:
+// общий счётчик за час и счётчик по номеру телефона (в виде SHA-256).
+// CacheService живёт не дольше 6 часов, окно — один час.
+var BOOKING_LIMITS = {
+  globalPerHour: 12,
+  phonePerHour: 2
+};
+
 var DEFAULT_SETTINGS = {
   prices: [
     {
@@ -132,7 +142,15 @@ function doPost(e) {
       if (isBusy(sheet, date, time)) {
         return jsonResponse({ ok: false, error: "slot_busy" });
       }
+      if (bookingRateLimitReason(phone)) {
+        return jsonResponse({ ok: false, error: "rate_limited" });
+      }
       sheet.appendRow([name, date, time, tariff, phone, comment]);
+      try {
+        bookingRateLimitCommit(phone);
+      } catch (e) {
+        // Сбой кэша не должен отменять уже сохранённую бронь.
+      }
     } finally {
       lock.releaseLock();
     }
@@ -489,6 +507,45 @@ function readBookings(sheet) {
 function adminKeyMatches(key) {
   var expected = PropertiesService.getScriptProperties().getProperty("ADMIN_KEY");
   return Boolean(expected) && String(key) === expected;
+}
+
+// ── Ограничение частоты заявок ───────────────────────────────
+function hashText(value) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value));
+  var out = "";
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] & 0xff;
+    out += (b < 16 ? "0" : "") + b.toString(16);
+  }
+  return out;
+}
+
+function rateLimitKeys(phone) {
+  var bucket = Math.floor(Date.now() / 3600000);
+  var phoneHash = hashText(String(phone || "").replace(/[^\d]/g, "")).slice(0, 24);
+  return {
+    globalKey: "rl_g_" + bucket,
+    phoneKey: "rl_p_" + phoneHash + "_" + bucket
+  };
+}
+
+function bookingRateLimitReason(phone) {
+  var cache = CacheService.getScriptCache();
+  var keys = rateLimitKeys(phone);
+  if (Number(cache.get(keys.globalKey) || 0) >= BOOKING_LIMITS.globalPerHour) {
+    return "rate_limited";
+  }
+  if (Number(cache.get(keys.phoneKey) || 0) >= BOOKING_LIMITS.phonePerHour) {
+    return "rate_limited";
+  }
+  return "";
+}
+
+function bookingRateLimitCommit(phone) {
+  var cache = CacheService.getScriptCache();
+  var keys = rateLimitKeys(phone);
+  cache.put(keys.globalKey, String(Number(cache.get(keys.globalKey) || 0) + 1), 3600);
+  cache.put(keys.phoneKey, String(Number(cache.get(keys.phoneKey) || 0) + 1), 3600);
 }
 
 function normalizeDate(value) {
