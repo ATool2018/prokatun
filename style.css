@@ -558,6 +558,7 @@
   .form-status { display: none; margin-top: 1rem; border-radius: 12px; padding: 0.9rem 1.1rem; font-size: 0.95rem; }
   .form-status.ok { display: block; background: rgba(70, 190, 120, 0.12); border: 1px solid rgba(70, 190, 120, 0.4); color: #9fe6bc; }
   .form-status.ok a { color: #d4f5e2; text-decoration: underline; }
+  .form-status.error { display: block; background: var(--accent-soft); border: 1px solid rgba(255, 138, 42, 0.55); color: var(--text); }
 
   .submit-row { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; margin-top: 1.2rem; }
   .submit-row .btn { flex: 1 1 auto; }

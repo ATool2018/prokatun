@@ -199,7 +199,7 @@
 
     // Защита от двойной брони: слот (дата + время) занят — отменяем отправку.
     if (rawDate && timeKey && prokatun.isSlotBusy(rawDate, timeKey)) {
-      statusBox.className = "form-status ok";
+      statusBox.className = "form-status error";
       statusBox.innerHTML = "Этот слот уже занят: " + escapeHtml(dateLabel) + ", " + escapeHtml(timeText.replace(" (занято)", "")) + ". Выберите другую дату или время";
       return;
     }
@@ -220,19 +220,7 @@
     var botcheck = form.elements.botcheck;
     if (botcheck && botcheck.checked) payload.botcheck = botcheck.checked;
 
-    // Дублируем заявку в Google-таблицу (общая база броней): даже если
-    // письмо не уйдёт — бронь сохранится в таблице. Имена и телефоны
-    // в публичный ответ не попадают.
     var tourVal = form.elements.tour ? form.elements.tour.value : "";
-    prokatun.sendBooking({
-      name: form.elements.name.value.trim(),
-      dateISO: rawDate,
-      timeKey: timeKey,
-      tariff: tourVal,
-      phone: form.elements.phone.value.trim(),
-      comment: messageText,
-      botcheck: !!(botcheck && botcheck.checked)
-    });
 
     var submitBtn = form.querySelector("button[type=submit]");
     submitBtn.disabled = true;
@@ -240,12 +228,16 @@
     submitBtn.textContent = "Отправляем…";
 
     var finished = false;
+    function finish() {
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalText;
+    }
+
     function done(ok) {
       if (finished) return;
       finished = true;
-      statusBox.className = "form-status ok";
+      statusBox.className = "form-status " + (ok ? "ok" : "error");
       if (ok) {
-        var tourVal = form.elements.tour ? form.elements.tour.value : "";
         var guestsVal = form.elements.guests.value;
         var summaryParts = [];
         if (tourVal) summaryParts.push(tourVal);
@@ -274,25 +266,66 @@
       }
       form.reset();
       resetCaptcha(form);
-      submitBtn.disabled = false;
-      submitBtn.textContent = originalText;
+      finish();
     }
 
-    fetch(form.action, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-      },
-      body: JSON.stringify(payload)
-    })
-      .then(function (res) {
+    function showError(html) {
+      if (finished) return;
+      finished = true;
+      statusBox.className = "form-status error";
+      statusBox.innerHTML = html;
+      finish();
+    }
+
+    function sendEmail() {
+      return fetch(form.action, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify(payload)
+      }).then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (data) {
           if (!res.ok || !data.success) throw new Error("submit failed");
         });
-      })
-      .then(function () { done(true); })
-      .catch(function () { done(false); });
+      });
+    }
+
+    // Сначала спрашиваем Apps Script: слот мог занять кто-то другой, пока
+    // страница была открыта. Ответ slot_busy показываем в форме и письмо
+    // при этом не отправляем.
+    prokatun.sendBooking({
+      name: form.elements.name.value.trim(),
+      dateISO: rawDate,
+      timeKey: timeKey,
+      tariff: tourVal,
+      phone: form.elements.phone.value.trim(),
+      comment: messageText,
+      botcheck: !!(botcheck && botcheck.checked)
+    }).then(function (result) {
+      if (result && result.ok === true) {
+        // Бронь записана в таблицу — письмо через Web3Forms идёт как дубль.
+        // Если письмо не ушло, бронь всё равно сохранена, поэтому успех.
+        sendEmail().then(function () { done(true); }, function () { done(true); });
+        return;
+      }
+      if (result && result.error === "slot_busy") {
+        showError("Этот слот уже занят: " + escapeHtml(dateLabel) + ", " + escapeHtml(timeText.replace(" (занято)", "")) + ". Выберите другую дату или время");
+        prokatun.loadBusy(refreshSlotsHook || function () {});
+        return;
+      }
+      if (result && result.error === "rate_limited") {
+        showError("Слишком много заявок за последний час. Попробуйте позже или позвоните нам.");
+        return;
+      }
+      if (result && result.ok === false && result.error !== "network") {
+        showError("Не удалось отправить заявку. Попробуйте ещё раз; если ошибка повторится, позвоните нам");
+        return;
+      }
+      // Apps Script недоступен (сеть/CORS) — запасной путь: письмо Web3Forms.
+      sendEmail().then(function () { done(true); }, function () { done(false); });
+    });
   });
 
 // Пункт 1: при выборе даты блокируем занятые слоты времени.

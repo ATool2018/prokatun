@@ -275,14 +275,31 @@
       comment: booking.comment || "",
       botcheck: !!booking.botcheck
     };
-    try {
-      fetch(WEB_APP_URL, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(payload)
-      }).catch(function () {});
-    } catch (e) {}
+    // Читаем ответ Apps Script (CORS у веб-приложения открыт): так сайт
+    // узнаёт о slot_busy и rate_limited, а не отправляет заявку вслепую.
+    // Возвращает промис с ответом сервера; сетевой сбой — {ok:false,error:"network"}.
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 15000) : null;
+    var options = {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    };
+    if (controller) options.signal = controller.signal;
+    return fetch(WEB_APP_URL, options)
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = JSON.parse(text); } catch (e) {}
+          if (!data || typeof data !== "object") return { ok: false, error: "network" };
+          return data;
+        });
+      })
+      .catch(function () { return { ok: false, error: "network" }; })
+      .then(function (result) {
+        if (timer) clearTimeout(timer);
+        return result;
+      });
   }
 
   function loadAdminBookings(key, callback) {
