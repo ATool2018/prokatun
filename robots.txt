@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Disallow: /brony.html
+Disallow: /policy.html
+
+Sitemap: https://atool2018.github.io/prokatun/sitemap.xml
