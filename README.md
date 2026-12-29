@@ -141,15 +141,18 @@ npm test   # 6 тестов: настройки, busy, заявка, дубль 
 2. Импортируйте его в SQLite:
 
 ```bash
+# локально
 node server/import-backup.js backup-2026-12-29.json --data-dir server/data
+# на сервере Amvera (в папке приложения, с постоянным хранилищем /data)
+DATA_DIR=/data node import-backup.js backup-2026-12-29.json
 ```
 
 3. Проверьте `/?action=health&key=...`, `/?action=settings`, `/?action=export&format=json&key=...`.
 
 ### Переключение сайта без простоя
 
-1. Разверните `server/` на Node-хостинге (Amvera/Timeweb/VPS; для Amvera есть `server/amvera.yaml`,
-   в переменных задайте `ADMIN_KEY`, при необходимости `DATA_DIR=/data`, `RESEND_API_KEY`).
+1. Разверните `server/` на Node-хостинге (Amvera/Timeweb/VPS; Amvera — из каталога `server/`, где лежит `amvera.yaml` и `package.json`; в переменных
+   задайте `ADMIN_KEY`, при необходимости `DATA_DIR=/data`, `RESEND_API_KEY`).
 2. Импортируйте бэкап (выше) и убедитесь, что все действия отвечают как раньше.
 3. В одном из трёх мест переключите адрес API (остальное уже совместимо):
    - `bookings.js` → переменная `WEB_APP_URL` укажет на новый сервер; **или**
