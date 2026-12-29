@@ -290,6 +290,35 @@
           <p class="hint">Отзывы из формы приходят на почту. Добавьте сюда после проверки — они появятся в карусели на главной.</p>
         </section>
 
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Резервные копии и сводка</h2>
+          </div>
+          <div class="grid2">
+            <div>
+              <label>Скачать копию
+                <span style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.35rem;">
+                  <button class="btn btn-ghost btn-small" id="exportJson" type="button">JSON — настройки и брони</button>
+                  <button class="btn btn-ghost btn-small" id="exportCsv" type="button">CSV — только брони</button>
+                </span>
+              </label>
+            </div>
+            <div>
+              <label>Ежедневная сводка на почту
+                <span style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.35rem;">
+                  <input id="ownerEmail" type="email" placeholder="Почта владельца" style="max-width:230px;" autocomplete="email">
+                  <button class="btn btn-ghost btn-small" id="digestSetup" type="button">Включить</button>
+                  <button class="btn btn-ghost btn-small" id="digestNow" type="button">Отправить сейчас</button>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div style="margin-top:0.8rem;">
+            <button class="btn btn-ghost btn-small" id="healthBtn" type="button">Проверить доступ к таблице и настройкам</button>
+          </div>
+          <p class="hint" id="digestInfo"></p>
+        </section>
+
         <div class="status" id="statusBox" role="status" aria-live="polite"></div>
       </div>
     </main>
@@ -345,6 +374,13 @@
   var reloadBtn = document.getElementById("reloadBtn");
   var logoutBtn = document.getElementById("logoutBtn");
   var statusBox = document.getElementById("statusBox");
+  var exportJsonBtn = document.getElementById("exportJson");
+  var exportCsvBtn = document.getElementById("exportCsv");
+  var digestSetupBtn = document.getElementById("digestSetup");
+  var digestNowBtn = document.getElementById("digestNow");
+  var healthBtn = document.getElementById("healthBtn");
+  var ownerEmailInput = document.getElementById("ownerEmail");
+  var digestInfo = document.getElementById("digestInfo");
 
   var state = {
     key: "",
@@ -748,6 +784,7 @@
         setAuthorized(true);
         render();
         setStatus("", "");
+        refreshDigestInfo();
         return;
       }
 
@@ -896,6 +933,135 @@
     render();
     var inputs = reviewsList.querySelectorAll(".review-item:last-child [data-field=name]");
     if (inputs.length) inputs[0].focus();
+  });
+
+  // ── Резервные копии и сводка ───────────────────────────────
+  function downloadFile(filename, content, mime) {
+    var blob = new Blob([content], { type: mime || "application/octet-stream" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+  }
+
+  function updateDigestInfo(data) {
+    if (!data) {
+      digestInfo.textContent = "Не удалось проверить сводку.";
+      return;
+    }
+    if (data.ok) {
+      var bits = [];
+      bits.push(data.ownerEmail ? "Почта: " + data.ownerEmail : "Почта не задана");
+      bits.push(data.triggerInstalled ? "Ежедневный таймер: включён" : "Ежедневный таймер: выключен");
+      digestInfo.textContent = bits.join(" · ");
+      if (data.ownerEmail) ownerEmailInput.value = data.ownerEmail;
+    } else if (data.error === "forbidden") {
+      digestInfo.textContent = "Неверный пароль — войдите снова.";
+    } else {
+      digestInfo.textContent = "Не удалось проверить сводку. Проверьте соединение.";
+    }
+  }
+
+  function refreshDigestInfo() {
+    if (!state.key) return;
+    prokatun.getDigestStatus(state.key, updateDigestInfo);
+  }
+
+  exportJsonBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    setStatus("Готовим JSON-бэкап…", "");
+    prokatun.exportBackup(state.key, "json", function (data) {
+      if (data && data.ok && data.content) {
+        downloadFile(data.filename || "backup.json", data.content, data.mime);
+        setStatus("JSON-бэкап скачан.", "ok");
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else {
+        setStatus("Не удалось подготовить JSON-бэкап.", "error");
+      }
+    });
+  });
+
+  exportCsvBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    setStatus("Готовим CSV-бэкап…", "");
+    prokatun.exportBackup(state.key, "csv", function (data) {
+      if (data && data.ok && data.content) {
+        downloadFile(data.filename || "bookings.csv", data.content, data.mime);
+        setStatus("CSV-бэкап скачан.", "ok");
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else {
+        setStatus("Не удалось подготовить CSV-бэкап.", "error");
+      }
+    });
+  });
+
+  digestSetupBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    var email = ownerEmailInput.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setStatus("Введите корректную почту владельца.", "error");
+      ownerEmailInput.focus();
+      return;
+    }
+    digestSetupBtn.disabled = true;
+    setStatus("Настраиваем ежедневную сводку…", "");
+    prokatun.setupDigest(state.key, email, function (data) {
+      digestSetupBtn.disabled = false;
+      if (data && data.ok) {
+        setStatus("Сводка включена: " + data.ownerEmail + " (триггер 9:00).", "ok");
+        refreshDigestInfo();
+      } else if (data && data.error === "invalid_email") {
+        setStatus("Введите корректную почту.", "error");
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else {
+        setStatus("Не удалось настроить сводку. Проверьте соединение.", "error");
+      }
+    });
+  });
+
+  digestNowBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    digestNowBtn.disabled = true;
+    setStatus("Отправляем сводку по почте…", "");
+    prokatun.sendDigest(state.key, function (data) {
+      digestNowBtn.disabled = false;
+      if (data && data.ok) {
+        setStatus("Сводка отправлена на " + (data.sentTo || "почту владельца") + " (на неделю: " + (data.upcoming || 0) + ").", "ok");
+        refreshDigestInfo();
+      } else if (data && data.error === "no_owner_email") {
+        setStatus("Сначала задайте почту владельца кнопкой «Включить».", "error");
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else {
+        setStatus("Не удалось отправить сводку. Проверьте соединение.", "error");
+      }
+    });
+  });
+
+  healthBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    healthBtn.disabled = true;
+    setStatus("Проверяем доступ к таблице и настройкам…", "");
+    prokatun.checkHealth(state.key, function (data) {
+      healthBtn.disabled = false;
+      if (data && data.ok) {
+        setStatus("Доступ в порядке: таблица читается, настроек в порядке. Броней: " + data.bookingsCount + ".", "ok");
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else if (data && data.ok === false && data.error !== "network") {
+        setStatus("Проблема с доступом: настройки " + (data.settingsOk ? "читаются" : "не читаются") +
+          ", таблица " + (data.sheetsReadable ? "читается" : "не читается") + ". Проверьте доступ к Google-таблице.", "error");
+      } else {
+        setStatus("Не удалось проверить доступ. Проверьте соединение.", "error");
+      }
+    });
   });
 
   pricesList.addEventListener("click", handleItemAction);

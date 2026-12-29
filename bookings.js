@@ -538,6 +538,72 @@
     }
   }
 
+  function getDigestStatus(key, callback) {
+    callback = callback || function () {};
+    var url = WEB_APP_URL + "?action=digestStatus&key=" + encodeURIComponent(key) + "&t=" + Date.now();
+    jsonp(url, function (data) {
+      callback(data || { ok: false, error: "network" });
+    }, 12000);
+  }
+
+  function exportBackup(key, format, callback) {
+    callback = callback || function () {};
+    var url = WEB_APP_URL + "?action=export&format=" + encodeURIComponent(format === "csv" ? "csv" : "json") + "&key=" + encodeURIComponent(key) + "&t=" + Date.now();
+    jsonp(url, function (data) {
+      callback(data || { ok: false, error: "network" });
+    }, 15000);
+  }
+
+  function sendDigest(key, callback) {
+    callback = callback || function () {};
+    try {
+      fetch(WEB_APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "sendDigest", key: key })
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = JSON.parse(text); } catch (e) {}
+          callback(data || { ok: false, error: "network" });
+        });
+      }).catch(function () {
+        callback({ ok: false, error: "network" });
+      });
+    } catch (e) {
+      callback({ ok: false, error: "network" });
+    }
+  }
+
+  function setupDigest(key, email, callback) {
+    callback = callback || function () {};
+    try {
+      fetch(WEB_APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "setupDigest", key: key, email: email })
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = JSON.parse(text); } catch (e) {}
+          callback(data || { ok: false, error: "network" });
+        });
+      }).catch(function () {
+        callback({ ok: false, error: "network" });
+      });
+    } catch (e) {
+      callback({ ok: false, error: "network" });
+    }
+  }
+
+  function checkHealth(key, callback) {
+    callback = callback || function () {};
+    var url = WEB_APP_URL + "?action=health&key=" + encodeURIComponent(key) + "&t=" + Date.now();
+    jsonp(url, function (data) {
+      callback(data || { ok: false, error: "network" });
+    }, 12000);
+  }
+
   function cancelBooking(key, booking, callback) {
     callback = callback || function () {};
     try {
@@ -587,6 +653,11 @@
     getAdminSettings: getAdminSettings,
     saveSettings: saveSettings,
     cancelBooking: cancelBooking,
+    exportBackup: exportBackup,
+    checkHealth: checkHealth,
+    getDigestStatus: getDigestStatus,
+    sendDigest: sendDigest,
+    setupDigest: setupDigest,
     normalizeSettings: normalizeSettings,
     normalizeImageUrl: normalizeImageUrl,
     clearSettingsCache: clearSettingsCache

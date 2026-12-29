@@ -116,6 +116,20 @@ function doPost(e) {
       return jsonResponse(cancelBooking(data));
     }
 
+    if (data.action === "sendDigest") {
+      if (!adminKeyMatches(data.key)) {
+        return jsonResponse({ ok: false, error: "forbidden" });
+      }
+      return jsonResponse(sendDigest());
+    }
+
+    if (data.action === "setupDigest") {
+      if (!adminKeyMatches(data.key)) {
+        return jsonResponse({ ok: false, error: "forbidden" });
+      }
+      return jsonResponse(setupDigest(data.email));
+    }
+
     if (String(data.token) !== BOOKING_TOKEN || data.botcheck) {
       return jsonResponse({ ok: false, error: "forbidden" });
     }
@@ -176,11 +190,17 @@ function doGet(e) {
       }
     } else if (action === "settings") {
       result = { ok: true, settings: getSettings() };
-    } else if (action === "bookings" || action === "adminSettings") {
+    } else if (action === "bookings" || action === "adminSettings" || action === "export" || action === "digestStatus" || action === "health") {
       if (!adminKeyMatches(params.key)) {
         result = { ok: false, error: "forbidden" };
       } else if (action === "bookings") {
         result = { ok: true, bookings: readBookings(getSheet()) };
+      } else if (action === "export") {
+        result = buildExport(params.format === "csv" ? "csv" : "json");
+      } else if (action === "digestStatus") {
+        result = getDigestStatus();
+      } else if (action === "health") {
+        result = getHealth();
       } else {
         result = { ok: true, settings: getSettings() };
       }
@@ -607,6 +627,161 @@ function jsonResponse(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ── Резервные копии и сводка ────────────────────────────────
+// Скриптовые свойства (PropertiesService): OWNER_EMAIL — куда летит сводка.
+// Триггер daily-digest ставит setupDigest, который хранит email и создаёт
+// таймер на 9:00.
+
+function digestOwnerEmail() {
+  return PropertiesService.getScriptProperties().getProperty("OWNER_EMAIL") || "";
+}
+
+function dateDiffDays(fromISO, toISO) {
+  var a = new Date(fromISO + "T00:00:00Z");
+  var b = new Date(toISO + "T00:00:00Z");
+  return Math.round((b - a) / 86400000);
+}
+
+function csvCell(value) {
+  if (value === null || value === undefined) return "";
+  var s = String(value);
+  if (/[",\r\n;]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+function buildCsv(bookings) {
+  var lines = [];
+  lines.push(["Имя", "Дата", "Время", "Тариф", "Телефон", "Комментарий"].map(csvCell).join(";"));
+  bookings.forEach(function (b) {
+    lines.push([b.name, b.date, b.time, b.tariff, b.phone, b.comment].map(csvCell).join(";"));
+  });
+  return lines.join("\r\n");
+}
+
+function buildExport(format) {
+  var settings = getSettings();
+  var bookings = readBookings(getSheet());
+  var generatedAt = Utilities.formatDate(new Date(), SHEET_TZ || Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss");
+  if (format === "csv") {
+    return {
+      ok: true,
+      format: "csv",
+      filename: "bookings-" + todayISO() + ".csv",
+      mime: "text/csv;charset=utf-8",
+      content: "﻿" + buildCsv(bookings)
+    };
+  }
+  return {
+    ok: true,
+    format: "json",
+    filename: "backup-" + todayISO() + ".json",
+    mime: "application/json;charset=utf-8",
+    content: JSON.stringify({
+      generatedAt: generatedAt,
+      settings: settings,
+      bookings: bookings
+    }, null, 2)
+  };
+}
+
+function getHealth() {
+  var bookingsCount = -1;
+  var settingsOk = false;
+  var generatedAt = Utilities.formatDate(new Date(), SHEET_TZ || Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss");
+  try {
+    var settings = getSettings();
+    settingsOk = !!(settings && (settings.prices || []).length);
+  } catch (e) {
+    settingsOk = false;
+  }
+  try {
+    bookingsCount = readBookings(getSheet()).length;
+  } catch (e) {
+    bookingsCount = -1;
+  }
+  var ok = settingsOk && bookingsCount >= 0;
+  return { ok: ok, bookingsCount: bookingsCount, settingsOk: settingsOk, sheetsReadable: bookingsCount >= 0, generatedAt: generatedAt };
+}
+
+function getDigestStatus() {
+  var email = digestOwnerEmail();
+  var hasTrigger = false;
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === "sendDailyDigest") { hasTrigger = true; break; }
+  }
+  return { ok: true, ownerEmail: email, triggerInstalled: hasTrigger };
+}
+
+function setupDigest(email) {
+  var value = clean(email, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return { ok: false, error: "invalid_email" };
+  }
+  PropertiesService.getScriptProperties().setProperty("OWNER_EMAIL", value);
+
+  // Переустанавливаем ежедневный триггер на sendDailyDigest.
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === "sendDailyDigest") {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger("sendDailyDigest").timeBased().everyDays(1).atHour(9).create();
+  return { ok: true, ownerEmail: value };
+}
+
+function sendDailyDigest() {
+  var ownerEmail = digestOwnerEmail();
+  if (!ownerEmail) {
+    Logger.log("sendDailyDigest: OWNER_EMAIL не задан, письмо не отправлено");
+    return { ok: false, error: "no_owner_email" };
+  }
+
+  var settings = getSettings();
+  var bookings = readBookings(getSheet());
+  var today = todayISO();
+  var upcoming = bookings.filter(function (b) {
+    var d = dateDiffDays(today, b.date);
+    return d >= 0 && d <= 7;
+  });
+  upcoming.sort(function (a, b) {
+    return a.date < b.date ? -1 : a.date > b.date ? 1 : a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
+  });
+
+  var lines = [
+    "Прогулки на аэролодке Alligator — дайджест",
+    "",
+    "Дата: " + today,
+    "Броней на ближайшие 7 дней: " + upcoming.length,
+    ""
+  ];
+  if (upcoming.length) {
+    upcoming.forEach(function (b) {
+      lines.push("  • " + b.date + " " + b.time + " — " + (b.tariff || "без тарифа") + " — " + b.name);
+    });
+    lines.push("");
+  }
+  lines.push("Всего брони: " + bookings.length + "; отзывов в настройках: " + settings.reviews.length);
+
+  var jsonBackup = buildExport("json");
+  var csvBackup = buildExport("csv");
+  MailApp.sendEmail({
+    to: ownerEmail,
+    subject: "Alligator — дайджест на " + today + " (броней: " + upcoming.length + ")",
+    body: lines.join("\n"),
+    attachments: [
+      Utilities.newBlob(jsonBackup.content, jsonBackup.mime, jsonBackup.filename),
+      Utilities.newBlob(csvBackup.content, csvBackup.mime, csvBackup.filename)
+    ]
+  });
+  return { ok: true, sentTo: ownerEmail, upcoming: upcoming.length };
+}
+
+function sendDigest() {
+  return sendDailyDigest();
 }
 
 function jsonpResponse(obj, callback) {
