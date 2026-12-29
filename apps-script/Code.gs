@@ -130,6 +130,20 @@ function doPost(e) {
       return jsonResponse(setupDigest(data.email));
     }
 
+    if (data.action === "setupReminders") {
+      if (!adminKeyMatches(data.key)) {
+        return jsonResponse({ ok: false, error: "forbidden" });
+      }
+      return jsonResponse(setupReminders());
+    }
+
+    if (data.action === "sendReminders") {
+      if (!adminKeyMatches(data.key)) {
+        return jsonResponse({ ok: false, error: "forbidden" });
+      }
+      return jsonResponse(sendReminders());
+    }
+
     if (String(data.token) !== BOOKING_TOKEN || data.botcheck) {
       return jsonResponse({ ok: false, error: "forbidden" });
     }
@@ -142,11 +156,15 @@ function doPost(e) {
     var tariff = clean(data.tariff, 100);
     var phone = clean(data.phone, 30);
     var comment = clean(data.comment, 500);
+    var email = clean(data.email, 120).toLowerCase();
 
     if (!name || !date || !time || !phone || date < todayISO()) {
       return jsonResponse({ ok: false, error: "invalid" });
     }
     if (!/^\+?\d{10,15}$/.test(phone.replace(/[^\d+]/g, ""))) {
+      return jsonResponse({ ok: false, error: "invalid" });
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
       return jsonResponse({ ok: false, error: "invalid" });
     }
 
@@ -159,7 +177,7 @@ function doPost(e) {
       if (bookingRateLimitReason(phone)) {
         return jsonResponse({ ok: false, error: "rate_limited" });
       }
-      sheet.appendRow([name, date, time, tariff, phone, comment]);
+      sheet.appendRow([name, date, time, tariff, phone, comment, email, ""]);
       try {
         bookingRateLimitCommit(phone);
       } catch (e) {
@@ -518,7 +536,9 @@ function readBookings(sheet) {
       time: time,
       tariff: clean(row[3], 100),
       phone: clean(row[4], 30),
-      comment: clean(row[5], 500)
+      comment: clean(row[5], 500),
+      email: clean(row[6], 120).toLowerCase(),
+      reminderSentAt: clean(row[7], 40)
     });
   }
   return out;
@@ -708,11 +728,13 @@ function getHealth() {
 function getDigestStatus() {
   var email = digestOwnerEmail();
   var hasTrigger = false;
+  var hasReminderTrigger = false;
   var triggers = ScriptApp.getProjectTriggers();
   for (var i = 0; i < triggers.length; i++) {
-    if (triggers[i].getHandlerFunction() === "sendDailyDigest") { hasTrigger = true; break; }
+    if (triggers[i].getHandlerFunction() === "sendDailyDigest") hasTrigger = true;
+    if (triggers[i].getHandlerFunction() === "sendReminders") hasReminderTrigger = true;
   }
-  return { ok: true, ownerEmail: email, triggerInstalled: hasTrigger };
+  return { ok: true, ownerEmail: email, triggerInstalled: hasTrigger, remindersInstalled: hasReminderTrigger };
 }
 
 function setupDigest(email) {
@@ -782,6 +804,58 @@ function sendDailyDigest() {
 
 function sendDigest() {
   return sendDailyDigest();
+}
+
+// ── Напоминание клиенту за 24 часа ──────────────────────────
+function setupReminders() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === "sendReminders") {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger("sendReminders").timeBased().everyHours(1).create();
+  return { ok: true };
+}
+
+function sendReminders() {
+  var sheet = getSheet();
+  var bookings = readBookings(sheet);
+  var tz = SHEET_TZ || Session.getScriptTimeZone();
+  var now = new Date();
+  var sent = 0;
+
+  bookings.forEach(function (b) {
+    if (!b.email || b.reminderSentAt) return;
+    var start = Utilities.parseDate(b.date + " " + b.time, tz, "yyyy-MM-dd HH:mm");
+    var diff = start.getTime() - now.getTime();
+    if (diff <= 0 || diff > 24 * 3600 * 1000) return;
+
+    var lines = [
+      "Здравствуйте, " + b.name + "!",
+      "",
+      "Напоминаем о вашей прогулке на аэролодке Alligator:",
+      "  • Дата: " + b.date,
+      "  • Время: " + b.time,
+      b.tariff ? "  • Формат: " + b.tariff : "",
+      "",
+      "Точную точку сбора и координаты мы пришлём/уточним при подтверждении.",
+      "Если планы изменились или есть вопросы — позвоните нам или ответьте на это письмо.",
+      "",
+      "С уважением, команда Alligator"
+    ].filter(Boolean);
+
+    MailApp.sendEmail({
+      to: b.email,
+      subject: "Напоминание: прогулка на аэролодке Alligator " + b.date + " в " + b.time,
+      body: lines.join("\n")
+    });
+    // Отметка строки, чтобы не слать повторно.
+    sheet.getRange(b.row, 8).setValue(Utilities.formatDate(now, tz, "yyyy-MM-dd HH:mm:ss"));
+    sent++;
+  });
+
+  return { ok: true, sent: sent };
 }
 
 function jsonpResponse(obj, callback) {

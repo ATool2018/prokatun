@@ -475,6 +475,7 @@
         if (first) {
           var det = [];
           if (first.phone) det.push("тел: " + first.phone);
+          if (first.email) det.push("почта: " + first.email);
           if (first.tariff) det.push(first.tariff);
           if (first.comment) det.push(first.comment);
 
@@ -560,6 +561,7 @@
           dayBookings.forEach(function (b) {
             var details = [];
             if (b.phone) details.push("тел: " + b.phone);
+            if (b.email) details.push("почта: " + b.email);
             if (b.tariff) details.push(b.tariff);
             if (b.comment) details.push(b.comment);
             var tip = details.length ? (b.name ? b.name + " · " : "") + details.join(" · ") : "";

@@ -288,6 +288,7 @@
       time: booking.timeKey || booking.time || "",
       tariff: booking.tariff || "",
       phone: booking.phone || "",
+      email: booking.email || "",
       comment: booking.comment || "",
       botcheck: !!booking.botcheck
     };
@@ -596,6 +597,48 @@
     }
   }
 
+  function setupReminders(key, callback) {
+    callback = callback || function () {};
+    try {
+      fetch(WEB_APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "setupReminders", key: key })
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = JSON.parse(text); } catch (e) {}
+          callback(data || { ok: false, error: "network" });
+        });
+      }).catch(function () {
+        callback({ ok: false, error: "network" });
+      });
+    } catch (e) {
+      callback({ ok: false, error: "network" });
+    }
+  }
+
+  function sendReminders(key, callback) {
+    callback = callback || function () {};
+    try {
+      fetch(WEB_APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "sendReminders", key: key })
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = JSON.parse(text); } catch (e) {}
+          callback(data || { ok: false, error: "network" });
+        });
+      }).catch(function () {
+        callback({ ok: false, error: "network" });
+      });
+    } catch (e) {
+      callback({ ok: false, error: "network" });
+    }
+  }
+
   function checkHealth(key, callback) {
     callback = callback || function () {};
     var url = WEB_APP_URL + "?action=health&key=" + encodeURIComponent(key) + "&t=" + Date.now();
@@ -655,6 +698,8 @@
     cancelBooking: cancelBooking,
     exportBackup: exportBackup,
     checkHealth: checkHealth,
+    setupReminders: setupReminders,
+    sendReminders: sendReminders,
     getDigestStatus: getDigestStatus,
     sendDigest: sendDigest,
     setupDigest: setupDigest,

@@ -130,6 +130,13 @@
     if (!/^\+?\d{10,15}$/.test(phoneDigits)) { setFieldState(phone, true); valid = false; }
     else { setFieldState(phone, false); }
 
+    var email = form.elements.email;
+    if (email) {
+      var emailVal = email.value.trim();
+      if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal)) { setFieldState(email, true); valid = false; }
+      else { setFieldState(email, false); }
+    }
+
     var date = form.elements.date;
     if (!date.value || date.value < prokatun.todayISO()) { setFieldState(date, true); valid = false; }
     else { setFieldState(date, false); }
@@ -167,7 +174,7 @@
   function clearError(input) {
     input.addEventListener("input", function () { setFieldState(input, false); });
   }
-  ["name", "phone", "date", "time", "guests"].forEach(function (n) {
+  ["name", "phone", "email", "date", "time", "guests"].forEach(function (n) {
     clearError(form.elements[n]);
   });
 
@@ -211,6 +218,8 @@
       return;
     }
 
+    var emailVal = form.elements.email ? form.elements.email.value.trim() : "";
+
     var payload = {
       access_key: "0e521ec0-e231-477b-b11c-6382da8088a9",
       subject: "Заявка на прогулку: " + form.elements.name.value.trim(),
@@ -220,6 +229,7 @@
       time: timeText,
       guests: form.elements.guests.value
     };
+    if (emailVal) payload.email = emailVal;
     if (messageText) payload.message = messageText;
     payload["h-captcha-response"] = captchaToken(form);
 
@@ -256,6 +266,7 @@
         prokatun.saveLocalBooking({
           name: form.elements.name.value.trim(),
           phone: form.elements.phone.value.trim(),
+          email: emailVal,
           dateISO: rawDate,
           date: dateLabel,
           timeKey: timeKey,
@@ -316,6 +327,7 @@
       timeKey: timeKey,
       tariff: tourVal,
       phone: form.elements.phone.value.trim(),
+      email: emailVal,
       comment: messageText,
       botcheck: !!(botcheck && botcheck.checked)
     }).then(function (result) {

@@ -315,6 +315,8 @@
           </div>
           <div style="margin-top:0.8rem;">
             <button class="btn btn-ghost btn-small" id="healthBtn" type="button">Проверить доступ к таблице и настройкам</button>
+            <button class="btn btn-ghost btn-small" id="remindersSetup" type="button">Включить напоминания за 24 ч</button>
+            <button class="btn btn-ghost btn-small" id="remindersNow" type="button">Отправить напоминания сейчас</button>
           </div>
           <p class="hint" id="digestInfo"></p>
         </section>
@@ -379,6 +381,8 @@
   var digestSetupBtn = document.getElementById("digestSetup");
   var digestNowBtn = document.getElementById("digestNow");
   var healthBtn = document.getElementById("healthBtn");
+  var remindersSetupBtn = document.getElementById("remindersSetup");
+  var remindersNowBtn = document.getElementById("remindersNow");
   var ownerEmailInput = document.getElementById("ownerEmail");
   var digestInfo = document.getElementById("digestInfo");
 
@@ -957,6 +961,7 @@
       var bits = [];
       bits.push(data.ownerEmail ? "Почта: " + data.ownerEmail : "Почта не задана");
       bits.push(data.triggerInstalled ? "Ежедневный таймер: включён" : "Ежедневный таймер: выключен");
+      bits.push(data.remindersInstalled ? "Напоминания за 24 ч: включены" : "Напоминания за 24 ч: выключены");
       digestInfo.textContent = bits.join(" · ");
       if (data.ownerEmail) ownerEmailInput.value = data.ownerEmail;
     } else if (data.error === "forbidden") {
@@ -1060,6 +1065,39 @@
           ", таблица " + (data.sheetsReadable ? "читается" : "не читается") + ". Проверьте доступ к Google-таблице.", "error");
       } else {
         setStatus("Не удалось проверить доступ. Проверьте соединение.", "error");
+      }
+    });
+  });
+
+  remindersSetupBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    remindersSetupBtn.disabled = true;
+    setStatus("Включаем напоминания за 24 часа…", "");
+    prokatun.setupReminders(state.key, function (data) {
+      remindersSetupBtn.disabled = false;
+      if (data && data.ok) {
+        setStatus("Напоминания за 24 часа включены (проверка каждый час).", "ok");
+        refreshDigestInfo();
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else {
+        setStatus("Не удалось включить напоминания. Проверьте соединение.", "error");
+      }
+    });
+  });
+
+  remindersNowBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    remindersNowBtn.disabled = true;
+    setStatus("Отправляем напоминания клиентам…", "");
+    prokatun.sendReminders(state.key, function (data) {
+      remindersNowBtn.disabled = false;
+      if (data && data.ok) {
+        setStatus("Напоминания отправлены: " + (data.sent || 0) + ".", "ok");
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else {
+        setStatus("Не удалось отправить напоминания. Проверьте соединение.", "error");
       }
     });
   });
