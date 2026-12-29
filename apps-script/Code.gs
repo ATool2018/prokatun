@@ -208,17 +208,22 @@ function doGet(e) {
       }
     } else if (action === "settings") {
       result = { ok: true, settings: getSettings() };
-    } else if (action === "bookings" || action === "adminSettings" || action === "export" || action === "digestStatus" || action === "health") {
+    } else if (action === "bookings" || action === "adminSettings" || action === "export" || action === "digestStatus" || action === "health" || action === "stats" || action === "selftest") {
       if (!adminKeyMatches(params.key)) {
         result = { ok: false, error: "forbidden" };
       } else if (action === "bookings") {
         result = { ok: true, bookings: readBookings(getSheet()) };
       } else if (action === "export") {
-        result = buildExport(params.format === "csv" ? "csv" : "json");
+        var exFormat = params.format === "csv" ? "csv" : (params.format === "accounting" ? "accounting" : "json");
+        result = buildExport(exFormat);
       } else if (action === "digestStatus") {
         result = getDigestStatus();
       } else if (action === "health") {
         result = getHealth();
+      } else if (action === "stats") {
+        result = getStats();
+      } else if (action === "selftest") {
+        result = selfTest();
       } else {
         result = { ok: true, settings: getSettings() };
       }
@@ -684,6 +689,31 @@ function buildExport(format) {
   var settings = getSettings();
   var bookings = readBookings(getSheet());
   var generatedAt = Utilities.formatDate(new Date(), SHEET_TZ || Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss");
+  if (format === "accounting") {
+    var today = todayISO();
+    var past = bookings.filter(function (b) { return b.date < today; });
+    var priceByName = {};
+    (settings.prices || []).forEach(function (p) {
+      priceByName[String(p.name || "").toLowerCase()] = Number(p.price) || 0;
+    });
+    var lines = [];
+    lines.push(["Дата", "Время", "Тариф", "Стоимость, ₽", "Имя", "Телефон", "Комментарий"].map(csvCell).join(";"));
+    past.forEach(function (b) {
+      var key = String(b.tariff || "").split(" — ")[0].toLowerCase();
+      var price = "";
+      Object.keys(priceByName).forEach(function (name) {
+        if (key && key.indexOf(name) === 0) price = priceByName[name];
+      });
+      lines.push([b.date, b.time, b.tariff, price, b.name, b.phone, b.comment].map(csvCell).join(";"));
+    });
+    return {
+      ok: true,
+      format: "accounting",
+      filename: "accounting-" + today + ".csv",
+      mime: "text/csv;charset=utf-8",
+      content: "﻿" + lines.join("\r\n")
+    };
+  }
   if (format === "csv") {
     return {
       ok: true,
@@ -723,6 +753,71 @@ function getHealth() {
   }
   var ok = settingsOk && bookingsCount >= 0;
   return { ok: ok, bookingsCount: bookingsCount, settingsOk: settingsOk, sheetsReadable: bookingsCount >= 0, generatedAt: generatedAt };
+}
+
+function getStats() {
+  var bookings = readBookings(getSheet());
+  var settings = getSettings();
+  var tz = SHEET_TZ || Session.getScriptTimeZone();
+  var today = todayISO();
+
+  var byTariff = {};
+  var byMonth = {};
+  var upcoming = 0;
+  var past = 0;
+  var withEmail = 0;
+
+  bookings.forEach(function (b) {
+    var t = b.tariff || "не указан";
+    byTariff[t] = (byTariff[t] || 0) + 1;
+    var month = String(b.date || "").slice(0, 7);
+    if (month) byMonth[month] = (byMonth[month] || 0) + 1;
+    if (b.date >= today) upcoming++; else past++;
+    if (b.email) withEmail++;
+  });
+
+  var months = Object.keys(byMonth).sort();
+  return {
+    ok: true,
+    generatedAt: Utilities.formatDate(new Date(), tz, "yyyy-MM-dd'T'HH:mm:ss"),
+    totalBookings: bookings.length,
+    upcoming: upcoming,
+    past: past,
+    withEmail: withEmail,
+    byTariff: byTariff,
+    byMonth: byMonth,
+    months: months
+  };
+}
+
+function selfTest() {
+  var checks = [];
+  function ok(name, cond) {
+    checks.push({ name: name, ok: !!cond });
+  }
+
+  ok("normalizeDate ISO", normalizeDate("2027-08-13") === "2027-08-13");
+  ok("normalizeDate ru", normalizeDate("13 августа 2027 г.") === "2027-08-13");
+  ok("normalizeTime", normalizeTime("9:5") === "09:05" && normalizeTime("18:00 — закат") === "18:00");
+  ok("isValidClock", isValidClock("23:59") && !isValidClock("24:00"));
+  ok("isSafeImageUrl", isSafeImageUrl("img/katun.jpg") && isSafeImageUrl("https://example.com/a.jpg") && !isSafeImageUrl("javascript:alert(1)"));
+  ok("csvCell экранирование", csvCell('a;b"c') === '"a;b""c"');
+  ok("clean джойнит пробелы", clean("  Имя   с  пробелами ", 50) === "Имя с пробелами");
+  ok("todayISO формат", /^\d{4}-\d{2}-\d{2}$/.test(todayISO()));
+  ok("settings.prices не пуст", (getSettings().prices || []).length > 0);
+  ok("A:D текущих броней без дублей слотов", (function () {
+    var bookings = readBookings(getSheet());
+    var seen = {};
+    for (var i = 0; i < bookings.length; i++) {
+      var k = bookings[i].date + "|" + bookings[i].time;
+      if (seen[k]) return false;
+      seen[k] = true;
+    }
+    return true;
+  })());
+
+  var failed = checks.filter(function (c) { return !c.ok; });
+  return { ok: failed.length === 0, total: checks.length, failed: failed.length, checks: checks };
 }
 
 function getDigestStatus() {

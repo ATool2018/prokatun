@@ -321,6 +321,19 @@
           <p class="hint" id="digestInfo"></p>
         </section>
 
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Аналитика заявок</h2>
+            <span style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button class="btn btn-ghost btn-small" id="statsBtn" type="button">Показать</button>
+              <button class="btn btn-ghost btn-small" id="exportAccounting" type="button">Для бухгалтерии (CSV)</button>
+              <button class="btn btn-ghost btn-small" id="selftestBtn" type="button">Самопроверка</button>
+            </span>
+          </div>
+          <div id="statsBox" class="hint">Нажмите «Показать», чтобы увидеть сводку по заявкам.</div>
+          <div id="selftestBox" class="hint" style="margin-top:0.6rem;"></div>
+        </section>
+
         <div class="status" id="statusBox" role="status" aria-live="polite"></div>
       </div>
     </main>
@@ -385,6 +398,11 @@
   var remindersNowBtn = document.getElementById("remindersNow");
   var ownerEmailInput = document.getElementById("ownerEmail");
   var digestInfo = document.getElementById("digestInfo");
+  var statsBtn = document.getElementById("statsBtn");
+  var exportAccountingBtn = document.getElementById("exportAccounting");
+  var selftestBtn = document.getElementById("selftestBtn");
+  var statsBox = document.getElementById("statsBox");
+  var selftestBox = document.getElementById("selftestBox");
 
   var state = {
     key: "",
@@ -1098,6 +1116,67 @@
         setStatus("Неверный пароль.", "error");
       } else {
         setStatus("Не удалось отправить напоминания. Проверьте соединение.", "error");
+      }
+    });
+  });
+
+  statsBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    statsBtn.disabled = true;
+    statsBox.textContent = "Считаем сводку…";
+    prokatun.getStats(state.key, function (data) {
+      statsBtn.disabled = false;
+      if (data && data.ok) {
+        var lines = [];
+        lines.push("Всего броней: " + data.totalBookings + " (предстоящих: " + data.upcoming + ", прошедших: " + data.past + ")");
+        lines.push("С email: " + data.withEmail);
+        var tariffs = data.byTariff || {};
+        var tariffLine = Object.keys(tariffs).map(function (k) { return k + ": " + tariffs[k]; }).join("; ");
+        if (tariffLine) lines.push("По тарифам: " + tariffLine);
+        var months = data.byMonth || {};
+        var monthLine = Object.keys(months).sort().map(function (k) { return k + ": " + months[k]; }).join("; ");
+        if (monthLine) lines.push("По месяцам: " + monthLine);
+        statsBox.textContent = lines.join("\n");
+        statsBox.style.whiteSpace = "pre-line";
+      } else if (data && data.error === "forbidden") {
+        statsBox.textContent = "Неверный пароль.";
+      } else {
+        statsBox.textContent = "Не удалось получить сводку. Проверьте соединение.";
+      }
+    });
+  });
+
+  exportAccountingBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    setStatus("Готовим CSV для бухгалтерии…", "");
+    prokatun.exportBackup(state.key, "accounting", function (data) {
+      if (data && data.ok && data.content) {
+        downloadFile(data.filename || "accounting.csv", data.content, data.mime);
+        setStatus("CSV для бухгалтерии скачан.", "ok");
+      } else if (data && data.error === "forbidden") {
+        setStatus("Неверный пароль.", "error");
+      } else {
+        setStatus("Не удалось подготовить CSV для бухгалтерии.", "error");
+      }
+    });
+  });
+
+  selftestBtn.addEventListener("click", function () {
+    if (!state.key) return;
+    selftestBtn.disabled = true;
+    selftestBox.textContent = "Выполняем самопроверку…";
+    prokatun.runSelfTest(state.key, function (data) {
+      selftestBtn.disabled = false;
+      if (data && data.ok !== undefined) {
+        var failed = (data.checks || []).filter(function (c) { return !c.ok; });
+        var summary = data.ok ? "Все проверки пройдены: " + data.total + "." :
+          "Провалено " + data.failed + " из " + data.total + ": " + failed.map(function (c) { return c.name; }).join("; ");
+        selftestBox.textContent = summary;
+        selftestBox.className = "hint";
+      } else if (data && data.error === "forbidden") {
+        selftestBox.textContent = "Неверный пароль.";
+      } else {
+        selftestBox.textContent = "Не удалось выполнить самопроверку. Проверьте соединение.";
       }
     });
   });

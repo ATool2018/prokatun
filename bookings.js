@@ -549,7 +549,8 @@
 
   function exportBackup(key, format, callback) {
     callback = callback || function () {};
-    var url = WEB_APP_URL + "?action=export&format=" + encodeURIComponent(format === "csv" ? "csv" : "json") + "&key=" + encodeURIComponent(key) + "&t=" + Date.now();
+    var fmt = format === "csv" ? "csv" : (format === "accounting" ? "accounting" : "json");
+    var url = WEB_APP_URL + "?action=export&format=" + encodeURIComponent(fmt) + "&key=" + encodeURIComponent(key) + "&t=" + Date.now();
     jsonp(url, function (data) {
       callback(data || { ok: false, error: "network" });
     }, 15000);
@@ -639,6 +640,22 @@
     }
   }
 
+  function getStats(key, callback) {
+    callback = callback || function () {};
+    var url = WEB_APP_URL + "?action=stats&key=" + encodeURIComponent(key) + "&t=" + Date.now();
+    jsonp(url, function (data) {
+      callback(data || { ok: false, error: "network" });
+    }, 12000);
+  }
+
+  function runSelfTest(key, callback) {
+    callback = callback || function () {};
+    var url = WEB_APP_URL + "?action=selftest&key=" + encodeURIComponent(key) + "&t=" + Date.now();
+    jsonp(url, function (data) {
+      callback(data || { ok: false, error: "network" });
+    }, 15000);
+  }
+
   function checkHealth(key, callback) {
     callback = callback || function () {};
     var url = WEB_APP_URL + "?action=health&key=" + encodeURIComponent(key) + "&t=" + Date.now();
@@ -700,6 +717,8 @@
     checkHealth: checkHealth,
     setupReminders: setupReminders,
     sendReminders: sendReminders,
+    getStats: getStats,
+    runSelfTest: runSelfTest,
     getDigestStatus: getDigestStatus,
     sendDigest: sendDigest,
     setupDigest: setupDigest,
