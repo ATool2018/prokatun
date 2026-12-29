@@ -112,6 +112,54 @@
 - Письмо: имя, дата, время, формат (тариф), напоминание о точке сбора и контактах.
 - Статус показывается в админке строкой «Напоминания за 24 ч: включены/выключены».
 
+## Свой сервер вместо Google Таблиц (миграция)
+
+В каталоге `server/` лежит собственная замена Apps Script: Node.js + Express + SQLite,
+API полностью совместим с прежним веб-приложением (те же действия и формат ответов,
+включая JSONP `&callback=…`). Сайт при этом не меняется — меняется только адрес API.
+
+**Что умеет:** `busy`, `settings`, `bookings`, `adminSettings`, `export` (json/csv/accounting),
+`stats`, `digestStatus`, `health`, `selftest`, создание заявки, `saveSettings`,
+`cancelBooking`, `setupDigest`, `sendDigest`, `setupReminders`, `sendReminders`.
+Ограничения частоты заявок — те же (12/ч всего, 2/ч на номер). Почта — необязательный
+Resend (`RESEND_API_KEY`, `RESEND_FROM`); без него дайджест/напоминания возвращают `ok` с
+пометкой `email transport not configured`.
+
+### Запуск и проверка
+
+```bash
+cd server
+npm install
+ADMIN_KEY=<тот же пароль владельца> DATA_DIR=./data npm start
+# проверка: http://localhost:3000/?action=ping и ?action=health&key=<ADMIN_KEY>
+npm test   # 6 тестов: настройки, busy, заявка, дубль слота, отмена, экспорт
+```
+
+### Перенос данных из Google-таблицы
+
+1. В админке сайта нажмите **«JSON — настройки и брони»** и сохраните файл.
+2. Импортируйте его в SQLite:
+
+```bash
+node server/import-backup.js backup-2026-12-29.json --data-dir server/data
+```
+
+3. Проверьте `/?action=health&key=...`, `/?action=settings`, `/?action=export&format=json&key=...`.
+
+### Переключение сайта без простоя
+
+1. Разверните `server/` на Node-хостинге (Amvera/Timeweb/VPS; для Amvera есть `server/amvera.yaml`,
+   в переменных задайте `ADMIN_KEY`, при необходимости `DATA_DIR=/data`, `RESEND_API_KEY`).
+2. Импортируйте бэкап (выше) и убедитесь, что все действия отвечают как раньше.
+3. В одном из трёх мест переключите адрес API (остальное уже совместимо):
+   - `bookings.js` → переменная `WEB_APP_URL` укажет на новый сервер; **или**
+   - на страницах перед `bookings.js?v=10` добавьте
+     `<script>window.PROKATUN_API_URL = "https://<ваш-сервер>/";</script>`.
+4. `git commit` / `git push` — GitHub Pages обновится за 1–2 минуты. Прежний Google-скрипт
+   остаётся как запасной: чтобы откатиться, верните прежний адрес и перезапустите публикацию.
+5. После переключения отключите Google-триггеры (`sendDailyDigest`, `sendReminders`) в
+   script.google.com, чтобы письма не дублировались.
+
 ## Как обновить сайт
 
 1. Внесите правки в файлы этой папки.

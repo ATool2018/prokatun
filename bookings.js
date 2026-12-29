@@ -6,8 +6,15 @@
 (function (global) {
   "use strict";
 
-  var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzOj7bxOQujUGA87pmKrDLIPhgUU82TDg80t8Jn4H3kqzj0xvCdkxjnfLLxcMKDDbzh/exec";
-  var TOKEN = "prokatun-booking-v1";
+  // Адрес API. По умолчанию — Apps Script Google (прежний режим).
+  // Чтобы переключиться на свой сервер (server/), поставьте сюда его URL,
+  // например "https://<host>/" — все вызовы (busy, settings, bookings,
+  // export, stats…) уже совместимы.
+  // Можно также переопределить без правки файла:
+  //   <script>window.PROKATUN_API_URL = "https://<host>/";</script>
+  var WEB_APP_URL = (global.PROKATUN_API_URL) ||
+    "https://script.google.com/macros/s/AKfycbzOj7bxOQujUGA87pmKrDLIPhgUU82TDg80t8Jn4H3kqzj0xvCdkxjnfLLxcMKDDbzh/exec";
+  var TOKEN = (global.PROKATUN_BOOKING_TOKEN) || "prokatun-booking-v1";
   var LOCAL_KEY = "alligator_bookings";
   var BUSY_CACHE_KEY = "alligator_busy_remote";
   var LEGACY_CACHE_KEY = "alligator_bookings_remote";
